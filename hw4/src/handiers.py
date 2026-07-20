@@ -1,93 +1,91 @@
-from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery
-from aiogram.filters import CommandStart, Command
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-
-
-from src.questions import QUESTIONS
-from src.keyboards import inline, kb_play_again
+from aiogram import Router, types, F
+from aiogram.filters import Command, CommandObject
+from db.questions import add_question, get_all_questions, delete_question
+from src.keyboards import get_quiz_keyboard
 
 router = Router()
 
-class Quiz(StatesGroup):
-    waiting_answer = State()
 
-@router.message(CommandStart())
-async def cmd_start(message: Message):
-    await message.answer(f"Привет, {message.from_user.first_name}! Я твой первый бот. Напиши /game, чтобы начать.")
-    print(f"Пользователь {message.from_user.full_name}, его ID:{message.from_user.id}")
 
-@router.message(Command('help'))
-async def cmd_help(message: Message):
+@router.message(Command("start"))
+async def cmd_start(message: types.Message):
     await message.answer(
-        '/start - приветствие\n'
-        '/game - открыть игровое меню\n'
-        '/help - список команд'
+        f"Привет, {message.from_user.full_name}! Добро пожаловать в обновленный Quiz Bot.\n\n"
+        "🎮 **Для игроков:**\n"
+        "Нажмите кнопку ниже или используйте команду /quiz, чтобы начать игру.\n\n"
+        "🛠 **Для админов (ДЗ-5):**\n"
+        "/list — Показать все вопросы\n"
+        "/add [вопрос? ответ] — Добавить новый вопрос\n"
+        "/del [ID] — Удалить вопрос по ID",
+        reply_markup=get_quiz_keyboard()
     )
 
-@router.message(Command('game'))
-async def cmd_game(message: Message):
-    await message.answer("Выбери один из пунктов меню:", reply_markup=inline)
-
-@router.message(F.text.lower() == 'пока')
-async def get_goodbye(message: Message):
-    await message.answer('Пока, мой создатель!')
-
-
-@router.callback_query(F.data == 'my_score')
-async def cmd_score(callback: CallbackQuery):
-    await callback.answer() 
-    await callback.message.answer("Пройди викторину через кнопку 'Начать квиз', чтобы увидеть свой результат в конце!")
-
-@router.callback_query(F.data == 'quiz_start')
-async def start_quiz(callback: CallbackQuery, state: FSMContext):
-    await callback.answer('Начинаем игру!!!')
-    await state.update_data(index=0, score=0)
-    await state.set_state(Quiz.waiting_answer)
-    await callback.message.answer(f"Вопрос 1: {QUESTIONS[0]['q']}")
-
-@router.callback_query(F.data == 'quiz_start')
-async def start_quiz(callback: CallbackQuery, state: FSMContext):
-    try:
-        await callback.answer('Начинаем игру!!!')
-        await state.clear()
-        await state.update_data(index=0, score=0)
-        await state.set_state(Quiz.waiting_answer)
-       
-        print(f"DEBUG: Первый вопрос из файла: {QUESTIONS[0]}")
-      
-        await callback.message.answer(f"Вопрос 1: {QUESTIONS[0]['q']}")
-        
-    except Exception as e:
-        print(f"❌ ПРОИЗОШЛА ОШИБКА ПРИ СТАРТЕ: {e}")
-        await callback.message.answer("Ой, возникла ошибка при создании вопроса. Загляни в терминал.")
+@router.message(Command("quiz"))
+@router.message(F.text == "Начать квиз 🚀")
+async def cmd_quiz(message: types.Message):
+    await message.answer_poll(
+        question="Сколько планет в Солнечной системе?",
+        options=["7", "8", "9", "10"],
+        type="quiz",
+        correct_option_id=1,
+        is_anonymous=False
+    )
 
 
-
-@router.message(Quiz.waiting_answer)  
-async def handle_answer(message: Message, state: FSMContext):
-    data = await state.get_data()
-    index = data.get('index', 0)
-    score = data.get('score', 0)
-
-    if message.text.lower().strip() == QUESTIONS[index]['a'].lower().strip():
-        score += 1
-        await message.answer("🟢 Правильно! +1")
-    else:
-        await message.answer(f"🔴 Неправильно. Правильный ответ: {QUESTIONS[index]['a']}")
+@router.message(Command("list"))
+async def cmd_list(message: types.Message):
+    questions = get_all_questions()
     
-    index += 1
+    if not questions:
+        await message.answer("В базе данных пока нет вопросов.")
+        return
 
-    if index >= len(QUESTIONS):
-        await message.answer(
-            f"🏆 Конец викторины!\nВаш итоговый счет: {score}/{len(QUESTIONS)}",
-            reply_markup=kb_play_again
-        )
-       
-        await state.clear()
-    else:
-        await state.update_data(index=index, score=score)
-        await message.answer(f"Вопрос {index+1}: {QUESTIONS[index]['q']}")
+ 
+    lines = ["<b>Список вопросов в базе данных:</b>\n"]
+    for q in questions:
+        q_id, q_text, q_answer = q
+        lines.append(f"{q_id}. Вопрос: {q_text} | Ответ: {q_answer}")
+
+    response_text = "\n".join(lines)
+    await message.answer(response_text, parse_mode="HTML")
 
 
+
+@router.message(Command("add"))
+async def cmd_add(message: types.Message, command: CommandObject):
+    if not command.args:
+        await message.answer("Пример использования:\n<code>/add Столица Кыргызстана? Бишкек</code>")
+        return
+
+    try:
+        if "?" in command.args:
+            parts = command.args.split("?", 1)
+            text = parts[0].strip() + "?"
+            answer = parts[1].strip()
+        else:
+            text, answer = command.args.split(maxsplit=1)
+        
+        if not text or not answer:
+            raise ValueError
+
+        add_question(text, answer)
+        await message.answer(f"✅ Вопрос успешно добавлен!\n<b>В:</b> {text}\n<b>О:</b> {answer}", parse_mode="HTML")
+
+    except ValueError:
+        await message.answer("Ошибка! Не удалось разделить вопрос и ответ. Используйте формат:\n<code>/add Зимой и летом одним цветом? елка</code>")
+
+
+
+@router.message(Command("del"))
+async def cmd_del(message: types.Message, command: CommandObject):
+    if not command.args:
+        await message.answer("Укажите ID вопроса для удаления.\nПример: <code>/del 3</code>")
+        return
+
+    if not command.args.isdigit():
+        await message.answer("ID вопроса должен быть числом!")
+        return
+
+    question_id = int(command.args)
+    delete_question(question_id)
+    await message.answer(f" Вопрос с ID {question_id} удален (если он существовал в базе).")

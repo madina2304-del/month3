@@ -1,0 +1,11 @@
+CREATE_QUESTIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL,
+    answer TEXT NOT NULL
+);
+"""
+
+INSERT_QUESTION = "INSERT INTO questions (text, answer) VALUES (?, ?);"
+SELECT_ALL_QUESTIONS = "SELECT id, text, answer FROM questions;"
+DELETE_QUESTION = "DELETE FROM questions WHERE id = ?;"
