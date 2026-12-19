@@ -1,5 +1,24 @@
+# Environment variables
+.env
+.env.*
+
+# Allow example configuration
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
 venv/
 .venv/
-__pycache__/
-.pyc
-.env
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+
+# Database
